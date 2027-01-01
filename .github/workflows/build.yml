@@ -1,0 +1,75 @@
+name: Build
+
+on:
+  push:
+    branches: [master, dev]
+  pull_request:
+    branches: [master, dev]
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    container:
+      image: ghcr.io/xrobot-org/docker-image-hpm:main
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Show the SDK and the submodules
+        run: |
+          cat "$HPM_SDK_BASE/VERSION"
+          git config --global --add safe.directory '*'
+          git submodule status
+
+      - name: Build test targets
+        run: sh ./test.sh
+
+      - name: Firmware size
+        run: |
+          set -eu
+          for elf in */build/output/*.elf; do
+            echo "==> $elf"
+            riscv32-unknown-elf-size "$elf"
+          done
+
+  libxr-master:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    container:
+      image: ghcr.io/xrobot-org/docker-image-hpm:main
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Update LibXR to master
+        run: |
+          git config --global --add safe.directory '*'
+          git -C libxr fetch --depth 1 origin master
+          git -C libxr checkout --detach FETCH_HEAD
+          git -C libxr log -1 --format='LibXR master: %H %s'
+
+      - name: Show the SDK and the submodules
+        run: |
+          cat "$HPM_SDK_BASE/VERSION"
+          git submodule status
+
+      - name: Build test targets
+        run: sh ./test.sh
+
+      - name: Firmware size
+        run: |
+          set -eu
+          for elf in */build/output/*.elf; do
+            echo "==> $elf"
+            riscv32-unknown-elf-size "$elf"
+          done
